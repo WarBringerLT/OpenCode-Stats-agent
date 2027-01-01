@@ -195,6 +195,8 @@ def main(argv=None):
     configure = commands.add_parser("configure", help="Approve executable/model paths LOCALLY.")
     configure.add_argument("--executable", action="append", required=True)
     configure.add_argument("--model-root", action="append", required=True)
+    configure.add_argument("--download-root", action="append",
+                           help="Opt in to downloads into an existing agent-local model root (repeatable).")
     configure.add_argument("--bind-host", action="append")
     configure.add_argument("--max-models", type=int, default=8)
     args = parser.parse_args(argv)
@@ -217,11 +219,13 @@ def main(argv=None):
                 raise ValueError("Policy already exists. Review changes locally with the agent stopped.")
             policy = LocalPolicy({
                 "schema": 1, "executables": args.executable, "model_roots": args.model_root,
+                "download_roots": args.download_root or [],
                 "bind_hosts": args.bind_host or ["127.0.0.1"], "max_servers": args.max_models})
             description = policy.describe()
             write_private(policy_path, json.dumps({
                 "schema": 1, "executables": description["executables"],
                 "model_roots": description["model_roots"], "bind_hosts": description["bind_hosts"],
+                "download_roots": description["download_roots"],
                 "max_servers": description["max_servers"]}).encode())
             print("Agent-local policy saved. No remote permission can expand these paths or bind addresses.")
             return 0

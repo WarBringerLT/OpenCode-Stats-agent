@@ -4,8 +4,10 @@ import secrets
 import time
 import unittest
 from unittest.mock import patch
+from types import SimpleNamespace
 
 from agent.runtime import OperationRunner, acquire_state_lock, write_private
+from agent.llama_server_controller import LlamaServerController
 import test_agent_policy as fixtures
 
 
@@ -51,6 +53,54 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(runner.supervisor.calls[-1], ("forget", "synthetic-model"))
         result = runner.execute(self.operation("stop", {"server_id": "unmanaged-pid"}))
         self.assertEqual(result["status"], "failed")
+
+    def test_browser_lists_only_approved_roots_and_local_cache_download_reconciles(self):
+        shared = self.root / "nas-mount"
+        cache = self.root / "agent-cache"
+        shared.mkdir()
+        cache.mkdir()
+        (shared / "shared.gguf").write_bytes(b"synthetic GGUF placeholder")
+        self.policy_value = {**self.policy_value,
+                             "model_roots": [str(shared), str(cache)],
+                             "download_roots": [str(cache)]}
+        runner = self.runner()
+        roots = runner.execute(self.operation("list_folders"))
+        self.assertEqual(roots["status"], "succeeded")
+        self.assertEqual([item["path"] for item in roots["result"]["folders"]],
+                         [str(shared), str(cache)])
+        shared_models = runner.execute(self.operation("list_models", {"directory": str(shared)}))
+        self.assertEqual(shared_models["result"]["models"][0]["path"], str(shared / "shared.gguf"))
+        self.assertEqual(runner.execute(self.operation("list_folders",
+                         {"path": str(self.root)}))["status"], "failed")
+        definition = self.definition(model_source="huggingface", model_path="org/repo:Q4_K_M",
+                                     model_directory=str(cache), download_model=True)
+        result = runner.execute(self.operation("reconcile", {"servers": [definition]}))
+        self.assertEqual(result["status"], "succeeded", result)
+        self.assertEqual(runner.supervisor.calls[-1][1][0]["model_source"], "huggingface")
+        self.assertTrue(runner.supervisor.calls[-1][1][0]["download_model"])
+        self.assertEqual(runner.execute(self.operation("reconcile",
+                         {"servers": [{**definition, "model_directory": str(shared)}]}))["status"],
+                         "failed")
+
+    def test_agent_snapshot_only_confirms_ready_after_health_response(self):
+        controller = LlamaServerController()
+        server = self.definition(args={"port": 9123}, enabled=True, desired_running=True)
+        runtime = controller._entry(server)
+        runtime["process"] = SimpleNamespace(pid=2345, poll=lambda: None)
+        runtime["status"] = "starting"
+        with patch("agent.llama_server_controller.build_opener") as opener:
+            response = opener.return_value.open.return_value.__enter__.return_value
+            response.status = 503
+            pending = controller.snapshot(server)
+            self.assertFalse(pending["health_verified"])
+            self.assertEqual(pending["status"], "starting")
+            response.status = 200
+            ready = controller.snapshot(server)
+            self.assertTrue(ready["health_verified"])
+            self.assertEqual(ready["status"], "running")
+            url = opener.return_value.open.call_args.args[0]
+            self.assertEqual(url, "http://127.0.0.1:9123/health")
+            self.assertIn("timeout", opener.return_value.open.call_args.kwargs)
 
     def test_all_definitions_are_validated_before_any_effect(self):
         runner = self.runner()

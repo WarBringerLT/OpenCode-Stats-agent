@@ -65,6 +65,35 @@ class PolicyTests(unittest.TestCase):
         policy = LocalPolicy({**self.policy_value, "bind_hosts": ["0.0.0.0"]})
         self.assertEqual(policy.definition(self.definition(host="0.0.0.0"))["host"], "0.0.0.0")
 
+    def test_downloads_require_an_exact_opted_in_local_cache_root(self):
+        shared = self.root / "mounted-nas"
+        shared.mkdir()
+        cache = self.root / "local-cache"
+        cache.mkdir()
+        policy_value = {**self.policy_value, "model_roots": [str(shared), str(cache)],
+                        "download_roots": [str(cache)]}
+        policy = LocalPolicy(policy_value)
+        self.assertEqual(policy.describe()["download_roots"], [str(cache)])
+        hf = self.definition(model_path="org/repo:Q4_K_M", model_source="huggingface",
+                             model_directory=str(cache), download_model=True)
+        normalized = policy.definition(hf)
+        self.assertEqual(normalized["model_source"], "huggingface")
+        self.assertTrue(normalized["download_model"])
+        self.assertEqual(normalized["model_directory"], str(cache))
+        from agent.llama_server_controller import build_command
+        command = build_command(normalized)
+        self.assertEqual(command[1:3], ["-hf", "org/repo:Q4_K_M"])
+        self.assertNotIn("--model", command)
+        for change in ({"model_directory": str(shared)}, {"model_directory": str(self.models)},
+                       {"model_directory": str(self.root)}, {"model_path": "../repo"},
+                       {"model_path": "org/repo", "download_model": False},
+                       {"mmproj_path": str(self.model)}):
+            with self.subTest(change=change), self.assertRaises(ValueError):
+                policy.definition({**hf, **change})
+        with self.assertRaisesRegex(ValueError, "approved model root"):
+            LocalPolicy({**policy_value, "download_roots": [str(self.models)]})
+        self.assertFalse(self.policy.describe()["downloads"])
+
     def test_executable_cannot_be_a_shell_or_inside_model_library(self):
         interpreter = self.exe.with_name("python.exe" if os.name == "nt" else "python")
         interpreter.write_bytes(b"synthetic")
