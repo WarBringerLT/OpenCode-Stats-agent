@@ -29,6 +29,9 @@ jobs:
         run: python -m unittest discover -s agent/tests -v
       - name: Compile agent source
         run: python -m compileall -q agent scripts
+      - name: Build Ubuntu container image
+        if: matrix.os == 'ubuntu-latest'
+        run: docker build -t opencode-stats-agent:ci .
       - name: Verify release allowlist
         run: python -m scripts.release 0.0.0
 
