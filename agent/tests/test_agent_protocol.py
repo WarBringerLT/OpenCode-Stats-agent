@@ -7,6 +7,10 @@ from agent.protocol import encode, identity, message, verify
 
 
 class ProtocolTests(unittest.TestCase):
+    def test_documented_serialization_fixture(self):
+        self.assertEqual(message({"protocol": 1, "name": "Fixture"}),
+                         b'opencode-stats-agent-check-in-v1\n{"name":"Fixture","protocol":1}')
+
     def body(self, **extra):
         key = Ed25519PrivateKey.generate()
         public = encode(key.public_key().public_bytes_raw())

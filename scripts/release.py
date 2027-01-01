@@ -6,7 +6,7 @@ import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
 FILES = (
-    "README.md", "agent/__init__.py", "agent/protocol.py", "agent/client.py",
+    "README.md", "docs/protocol.md", "agent/__init__.py", "agent/protocol.py", "agent/client.py",
     "agent/policy.py", "agent/runtime.py", "agent/requirements.txt", "agent/AGENT.md",
     "agent/llama_server_controller.py", "agent/llama_server_supervisor.py",
     "agent/model_library.py", "agent/scripts/llama_supervisor.py",

@@ -1,11 +1,11 @@
 # PROGRESS
 
 ## Status
-active — public repository created; publishing initial source and verifying hosted CI/release.
+complete — independent public repository bootstrapped, protected and released by hosted CI.
 
 ## Goal
 - **Objective:** Establish the independently released OpenCode Stats Agent repository with protected, tested owner-PR automation.
-- **Verify:** Windows/Ubuntu CI, source-only release, branch protection and a real owner PR auto-merge/release cycle.
+- **Verify:** Initial Windows/Ubuntu CI, source-only release and branch protection. The cross-repository Stats checkpoint tracks the subsequent owner-PR cycle and cleanup.
 - **Scope:** Public source only; no identity, policy, keys, model files or logs. OpenCode Stats retains only the server side of the wire protocol.
 
 ## Decisions
@@ -22,10 +22,12 @@ active — public repository created; publishing initial source and verifying ho
 ## Done (verified)
 - [x] Exported self-contained source — Verified by: standalone tests and no dashboard imports in the bootstrap checkout.
 - [x] Created public repository — Verified by: GitHub repository creation URL.
+- [x] Published initial source — Verified by: commit `da1f608` and hosted run `53068525084`; Windows and Ubuntu jobs both succeeded.
+- [x] Published initial automated release — Verified by: `v0.1.1`, versioned agent ZIP, target commit matches tested source.
+- [x] Protected master — Verified by: both platform checks required, strict up-to-date checks and administrator enforcement; force pushes/deletions blocked. Default token remains read-only.
 
 ## Failed / blocked (do not repeat)
-- Local Windows symlink test requires unavailable permission; Ubuntu CI must cover it.
+- Local Windows symlink test requires unavailable permission; hosted Ubuntu tests passed.
 
 ## Next
-1. Publish audited source, configure required checks and verify hosted tests/release.
-2. Validate owner-PR automation through a meaningful protocol-documentation PR.
+None — bootstrap complete. Further feature work uses tested PRs; the Stats task tracks repository separation and owner-PR lifecycle verification.

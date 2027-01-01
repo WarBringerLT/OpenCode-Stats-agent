@@ -103,6 +103,9 @@ are needed from the dashboard host.
 
 ## Independent repository and releases
 
+See [the protocol and cross-repository contribution contract](docs/protocol.md)
+before changing compatibility or moving code between the two repositories.
+
 This is [OpenCode-Stats-agent](https://github.com/WarBringerLT/OpenCode-Stats-agent),
 the independently released companion to
 [OpenCode Stats](https://github.com/WarBringerLT/OpenCode-Stats), with its own `VERSION`,
