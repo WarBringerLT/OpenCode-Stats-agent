@@ -3,7 +3,7 @@
 Windows and Ubuntu, Python 3.10+. This lightweight background client registers
 with OpenCode Stats and reports presence. Optional **agent-local policy** enables
 bounded resource discovery and managed LLM operations. The normal dashboard LLM
-editor's remote-target routing is still being integrated; service installers and
+editor supports approved online agent targets; service installers and
 in-app agent updates are not implemented.
 
 There is no externally reachable agent management listener or shell. An internal,
@@ -13,22 +13,22 @@ requests, OpenCode databases or dashboard owner credentials.
 
 1. Enable the dedicated HTTPS agent listener on the main server (see the main
    README). Do not forward it to the public internet.
-2. Copy the main server's public CA certificate through a trusted channel and
-   verify its fingerprint independently. Never copy any `.key` files. The
-   certificate must cover the main server address used in `--server`.
-3. Install the agent dependencies in a virtual environment.
-4. Create an invitation in **Agents** on the main dashboard.
-5. Run setup below. Enter the invitation at the hidden prompt; it is not put in
-   shell history or saved to disk. Keep this process running.
-6. Compare the full agent fingerprint printed in the terminal against the
-   pending dashboard request, then approve it. Do not approve unknown requests.
+2. Install the agent dependencies in a virtual environment.
+3. Create a one-use enrollment token in **Agents** on the signed-in dashboard.
+4. Run setup with `--enrollment-token TOKEN_FROM_DASHBOARD`. It automatically
+   downloads the public CA and verifies the fingerprint in the token before
+   sending the invitation. No certificate copying or interactive prompt is
+   needed. Keep this process running.
+5. Approve, deny or block the pending request in the dashboard. If possible,
+   compare the printed agent fingerprint before approval. Do not approve unknown
+   requests: anyone with the one-use token could request approval.
 
 Windows PowerShell, from the extracted package root:
 
 ```powershell
 py -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r agent\requirements.txt
-.\.venv\Scripts\python.exe agent\client.py setup --server https://MAIN_PRIVATE_IP:48761 --ca C:\path\to\ca.crt --name GPU-PC
+.\.venv\Scripts\python.exe agent\client.py setup --host MAIN_PRIVATE_IP --port 48761 --enrollment-token TOKEN_FROM_DASHBOARD --name GPU-PC
 ```
 
 Ubuntu, from the extracted package root (install Python's venv support first if
@@ -37,12 +37,28 @@ your installation does not include it):
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r agent/requirements.txt
-.venv/bin/python agent/client.py setup --server https://MAIN_PRIVATE_IP:48761 --ca /path/to/ca.crt --name HomeVault
+.venv/bin/python agent/client.py setup --host MAIN_PRIVATE_IP --port 48761 --enrollment-token TOKEN_FROM_DASHBOARD --name HomeVault
 ```
 
-Reconnect with `agent/client.py run` using the same environment. After a denial
-or expired request, create a new invitation and use `run --enroll`. Blocked or
-revoked identities cannot re-enroll. Ctrl+C stops the preview client.
+Reconnect with `agent/client.py run` using the same local state. Running
+`setup` again with the same saved server is idempotent and does not resend a
+used token, useful for container restarts with a persistent state volume.
+After denial/expiry, create a fresh token and use
+`run --enroll --enrollment-token NEW_TOKEN`. A token for a different CA fails
+closed; never silently change saved trust or the agent identity. Blocked or
+revoked identities cannot re-enroll. Ctrl+C stops the client.
+
+`--server https://PRIVATE_IP:PORT` remains an alternative to `--host`/`--port`.
+Legacy setups may still use `--ca /trusted/ca.crt` with the original interactive
+invitation prompt. For automatic TLS, the only unauthenticated request downloads
+the public CA; its hash is checked against the owner-delivered token before any
+secret or signed check-in is sent. Subsequent requests validate the TLS chain
+and hostname. The token is a bearer secret in command arguments: protect shell
+history, container definitions, and process listings; never put it in logs.
+The token is never persisted in `connection.json`. Server and agent keys are
+generated and kept locally; the existing Ed25519 signed challenge protocol
+provides client identity. TLS supplies authenticated encrypted transport rather
+than an improvised RSA/AES application protocol.
 
 ## Optional agent-local model permissions
 
@@ -76,7 +92,7 @@ denied. Stop owned models and the client before reviewing policy changes locally
 Approved configured agents expose **Inspect resources** in the Agents dashboard.
 The authenticated operations API additionally supports bounded desired-state
 reconciliation, snapshots, and owned-model start/stop/restart/disable/remove.
-These backend controls are not yet the normal LLM editor's remote targeting.
+These controls are also available through the normal LLM editor's remote targeting.
 Remove deletes a definition, never a model file.
 
 Operations have IDs and deadlines. Duplicate delivery cannot repeat side effects;
@@ -103,8 +119,8 @@ ACLs; Unix mode bits alone do not set Windows ACLs). Back up the identity
 securely. Do not share it between machines. Never delete/recreate it to bypass
 an owner's block.
 
-HTTP, redirects, ambient proxies, public destination IPs and disabled TLS
-verification are not supported. No settings, credentials or OpenCode database
+HTTP, redirects, ambient proxies, public destination IPs and unpinned
+enrollment are not supported. No settings, credentials or OpenCode database
 are needed from the dashboard host.
 
 ## Independent repository and releases

@@ -1,5 +1,15 @@
 # Agent wire protocol v1
 
+Enrollment may use a dashboard-issued `os1.<one-use invitation>.<SHA-256 of
+public CA DER>` token. The client makes one unauthenticated GET to
+`/agent/v1/trust` for public CA material only, pins it against the token
+fingerprint, and then starts the existing signed check-in protocol over
+chain/hostname-verified HTTPS. This is not trust-on-first-use; the token comes
+from the authenticated owner dashboard. Never send the invitation or other
+secrets over the bootstrap GET. Keep the one-use token out of logs and protect
+command-line process listings/container specifications. The server stores only
+the invitation digest; the agent stores the pinned public CA, not the token.
+
 This repository owns the agent runtime, its local execution policy, tests,
 version and releases. [OpenCode Stats](https://github.com/WarBringerLT/OpenCode-Stats)
 owns enrollment approval, the restricted HTTPS listener, operation queue and

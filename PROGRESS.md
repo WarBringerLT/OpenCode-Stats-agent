@@ -1,38 +1,29 @@
 # PROGRESS
 
 ## Status
-active — continuing the remote-agent roadmap after Stats checkpoint PR #73 merged; fixing runtime lifecycle validation.
+active — OTP-pinned non-interactive enrollment verified; PR pending CI.
 
 ## Goal
-- **Objective:** Validate lifecycle transitions before persistence/process effects and keep memory consistent when desired-state writes fail.
-- **Verify:** Synthetic duplicate-port, missing-resource and persistence-failure regressions; standalone suite/compile/diff checks and protected Windows/Ubuntu owner-PR CI.
-- **Scope:** Agent runtime and its tests/docs only. No deployed service, real model execution, host power controls, protocol change or manual version bump.
+- **Objective:** Enroll and reconnect an outbound agent using arguments and automatic public-CA pinning without interactive prompts or manual certificate transfer.
+- **Verify:** Client trust/pin mismatch, persistent identity, no token persistence, standalone Windows/Ubuntu CI; local suite/compile/diff checks.
+- **Scope:** Client setup/docs/tests only. No dashboard imports, remote shell, model deletion, raw owner credentials, or unverified traffic after bootstrap.
 
 ## Decisions
-- Branch `fix/validate-model-lifecycle` starts from current `origin/master`.
-- Start/restart must revalidate the full candidate definition set, including enabled-port conflicts and current local path policy.
-- Stop/disable/remove must remain possible when owned model files disappear.
-- Persist candidate desired state before updating in-memory desired state or invoking the supervisor.
-- Dashboard roadmap/checkpoint lives in `../OpenCode Stats Agents/docs/agent-roadmap.md`; Stats PR #74 owns local/remote host isolation.
+- First unauthenticated GET obtains public CA bytes only; fingerprint from authenticated dashboard OTP must match before the client sends invitation/signature. Verified TLS chain and hostname thereafter; Ed25519 agent identity unchanged.
+- `setup --host IP --port PORT --enrollment-token TOKEN` is non-interactive; repeated setup with unchanged saved server reuses trust and identity without resending token. Legacy `--ca` remains available. Tokens in arguments can leak through process listings; no token persisted.
+- Dashboard counterpart in `C:/Users/WarBringerLT/AppData/Local/Temp/opencode/stats-agent-otp-dashboard`; preserve original companion checkout's modified PROGRESS.md.
 
 ## Key files / sources
-- `agent/runtime.py` — execution boundary, desired-state persistence and operation journal.
-- `agent/tests/test_agent_runtime.py` — synthetic process-owner and failure regressions.
-- `README.md`, `docs/protocol.md` — permissions and lifecycle guarantees.
-- `.github/workflows/ci-release.yml` — complete matrix and tested-head merge/release gates.
+- `agent/client.py` — bootstrap and CLI.
+- `agent/tests/test_agent_client.py` — fail-closed tests.
+- `README.md`, `docs/protocol.md` — setup and wire/security contract.
 
 ## Done (verified)
-- [x] Independent repository bootstrapped/protected/released — prior hosted matrix and owner PRs #1/#2, release `v0.1.3`.
-- [x] Current baseline — 29 standalone tests pass with one Windows symlink-permission skip.
-- [x] Stats checkpoint #73 passed CI and merged as `504bef3d`.
-- [x] Reproduced missing lifecycle validation and memory mutation on failed persistence with failing regressions; corrected candidate validation and persist-before-assignment ordering.
-- [x] Stats host-isolation PR #74 passed hosted checks and merged as `94c385eb`.
-- [x] Local verification — 33 tests pass (one Windows symlink-permission skip), compileall and whitespace checks pass; uncertain post-commit supervisor outcomes remain unknown and are not replayed.
+- [x] New feature worktree from `origin/master`, no original checkout changes.
+- [x] Client full suite: 36 passed, one OS symlink-permission skip; actual loopback TLS bootstrap rejects wrong pin before POST; compileall and diff whitespace checks pass.
 
 ## Failed / blocked (do not repeat)
-- Real GPU, service-installation and HomeVault execution remain unverified and undeployed.
+- Real remote-machine enrollment and service deployment remain unverified.
 
 ## Next
-1. Audit explicit source paths and open companion PR.
-2. Inspect full platform matrix/CI merge and record its result.
-3. Continue host-aware editor/routing in the dashboard; retain independent runtime ownership.
+1. Let owner CI verify and merge the agent PR on Windows/Ubuntu; do not manually publish.
