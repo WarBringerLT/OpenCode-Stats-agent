@@ -66,7 +66,7 @@ class ContainerStartTests(unittest.TestCase):
                 start()
 
     def test_opt_in_installs_into_exact_mounted_executable_path_before_policy(self):
-        llama = self.root / "llama-server"
+        llama = self.root / "llama-install"
         active = llama / "active"
         active.mkdir(parents=True)
         executable = active / "llama-server"
