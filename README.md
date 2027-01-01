@@ -86,6 +86,12 @@ operation journal stores IDs/hashes/status only, not console output. Dashboard
 restart loses outstanding operations instead of replaying them. After an unknown
 outcome, inspect model state before issuing a new action.
 
+Start/restart revalidates the complete candidate definition set against local
+policy and distinct enabled inference ports before saving or touching processes.
+Stop/disable/remove remain available for owned definitions if model files have
+disappeared. Desired-state writes commit before in-memory state changes or
+supervisor calls; a failed write leaves the previous desired state intact.
+
 Stopping/revoking the connection client does **not** guarantee running LLMs stop:
 the independent supervisor intentionally preserves them. There is no host power
 control or image-name-wide process kill.
