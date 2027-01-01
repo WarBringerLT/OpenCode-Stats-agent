@@ -6,11 +6,14 @@ from __future__ import annotations
 
 import argparse
 import getpass
+import hashlib
+import hmac
 import ipaddress
 import json
 import os
 from pathlib import Path
 import platform
+import re
 import socket
 import ssl
 import sys
@@ -50,6 +53,40 @@ def validate_server_url(value):
         raise ValueError("Use https://<private-IP>:<agent-port> (port 1024–65535), without a path or credentials.") from exc
     return value.rstrip("/")
 
+def enrollment_parts(token):
+    match = re.fullmatch(r"os1\.([A-Za-z0-9_-]{43})\.([0-9a-f]{64})", token or "")
+    if match is None:
+        raise ValueError("Use the one-use enrollment token shown in the signed-in Agents panel.")
+    return match.group(1), match.group(2)
+
+
+def certificate_fingerprint(pem):
+    return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem)).hexdigest()
+
+
+def trust_from_token(server, fingerprint):
+    """Fetch only public CA material before TLS trust exists; send no secret."""
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context), NoRedirects())
+    try:
+        with opener.open(Request(server + "/agent/v1/trust", method="GET"), timeout=10) as response:
+            pem = response.read(8193)
+    except HTTPError as exc:
+        exc.close()
+        raise ValueError("The agent listener cannot provide automatic trust material.") from None
+    if len(pem) > 8192:
+        raise ValueError("Agent trust certificate exceeds the enrollment limit.")
+    try:
+        certificate = pem.decode("ascii")
+        digest = certificate_fingerprint(certificate)
+    except (UnicodeError, ValueError) as exc:
+        raise ValueError("Invalid public trust certificate from the agent listener.") from exc
+    if not hmac.compare_digest(digest, fingerprint):
+        raise ValueError("Server trust fingerprint mismatch. No invitation was sent.")
+    return certificate
+
 
 def load_key(root):
     path = root / "identity.key"
@@ -69,8 +106,9 @@ def load_key(root):
 
 class AgentClient:
     def __init__(self, settings, key):
-        if (not isinstance(settings, dict) or not isinstance(settings.get("ca"), str)
-                or not settings["ca"] or "\x00" in settings["ca"]):
+        if (not isinstance(settings, dict) or
+                not any(isinstance(settings.get(key), str) and settings[key] and "\x00" not in settings[key]
+                        for key in ("ca", "ca_pem"))):
             raise ValueError("Invalid local agent connection settings.")
         self.server = validate_server_url(settings["server"])
         self.name = settings["name"]
@@ -84,8 +122,11 @@ class AgentClient:
         self.platform = {"Windows": "windows", "Linux": "linux"}.get(platform.system())
         if self.platform is None:
             raise ValueError("This agent supports Windows and Linux only.")
-        # Explicit CA, hostname validation, no proxy credentials, no redirects.
-        context = ssl.create_default_context(cafile=settings["ca"])
+        # Pin the owner's CA (saved automatically from a token, or a legacy
+        # explicit file). Normal traffic always verifies its chain and hostname.
+        context = ssl.create_default_context(
+            cadata=settings["ca_pem"] if "ca_pem" in settings else None,
+            cafile=settings["ca"] if "ca_pem" not in settings else None)
         self.opener = build_opener(ProxyHandler({}), HTTPSHandler(context=context), NoRedirects())
 
     def post(self, path, payload):
@@ -141,11 +182,15 @@ def main(argv=None):
     parser.add_argument("--state-dir", type=Path, default=Path(__file__).resolve().parent / "data")
     commands = parser.add_subparsers(dest="command", required=True)
     setup = commands.add_parser("setup", help="Save connection settings and request approval.")
-    setup.add_argument("--server", required=True, help="HTTPS URL including the dedicated agent port.")
-    setup.add_argument("--ca", required=True, type=Path, help="Trusted server CA, copied through a trusted channel.")
+    setup.add_argument("--server", help="HTTPS URL including the dedicated agent port.")
+    setup.add_argument("--host", help="Private dashboard IP, used with --port instead of --server.")
+    setup.add_argument("--port", type=int, help="Dedicated agent listener port, used with --host.")
+    setup.add_argument("--enrollment-token", help="One-use token from the Agents panel (visible in process arguments).")
+    setup.add_argument("--ca", type=Path, help="Legacy manually trusted server CA (optional alternative).")
     setup.add_argument("--name", default=socket.gethostname())
     run = commands.add_parser("run", help="Reconnect using the saved agent identity.")
     run.add_argument("--enroll", action="store_true", help="Prompt for a fresh enrollment invitation.")
+    run.add_argument("--enrollment-token", help="Fresh token for --enroll; must match the saved server CA.")
     run.add_argument("--once", action="store_true", help="Perform one check-in, then exit.")
     configure = commands.add_parser("configure", help="Approve executable/model paths LOCALLY.")
     configure.add_argument("--executable", action="append", required=True)
@@ -184,24 +229,64 @@ def main(argv=None):
         if settings_path.is_symlink():
             raise ValueError("Agent connection settings must not be a symlink.")
         if args.command == "setup":
+            if args.server and (args.host or args.port is not None):
+                raise ValueError("Use --server or --host with --port, not both.")
+            if args.enrollment_token and args.ca:
+                raise ValueError("Use --enrollment-token or --ca, not both.")
+            if args.host and args.port is not None:
+                server = f"https://{args.host}:{args.port}"
+            elif args.server:
+                server = args.server
+            else:
+                raise ValueError("Provide --server or both --host and --port.")
+            server = validate_server_url(server)
             if settings_path.exists():
-                raise ValueError("Agent is already configured. Use run or run --enroll; edit connection.json locally to change its server.")
-            settings = {"server": validate_server_url(args.server),
-                        "ca": str(args.ca.expanduser().resolve(strict=True)), "name": args.name}
+                settings = json.loads(settings_path.read_text(encoding="utf-8"))
+                if server != settings.get("server"):
+                    raise ValueError("Saved connection belongs to a different server; do not overwrite its identity.")
+                # Idempotent container restart: retain the original trusted CA
+                # and identity. A used token is never resent.
+                if args.enrollment_token:
+                    _, fingerprint = enrollment_parts(args.enrollment_token)
+                    if not isinstance(settings.get("ca_pem"), str) or not hmac.compare_digest(
+                            certificate_fingerprint(settings["ca_pem"]), fingerprint):
+                        raise ValueError("The enrollment token does not match the saved server CA.")
+                invitation = ""
+            elif args.enrollment_token:
+                invitation, fingerprint = enrollment_parts(args.enrollment_token)
+                settings = {"server": server, "ca_pem": trust_from_token(server, fingerprint),
+                            "name": args.name}
+            elif args.ca:
+                settings = {"server": server,
+                            "ca": str(args.ca.expanduser().resolve(strict=True)), "name": args.name}
+                invitation = getpass.getpass("One-use enrollment code: ").strip()
+            else:
+                raise ValueError("Provide --enrollment-token (or --ca for legacy manual trust).")
         else:
             settings = json.loads(settings_path.read_text(encoding="utf-8"))
+            if args.enrollment_token and not args.enroll:
+                raise ValueError("--enrollment-token requires run --enroll.")
+            if args.enrollment_token:
+                invitation, fingerprint = enrollment_parts(args.enrollment_token)
+                saved_pem = settings.get("ca_pem")
+                if not isinstance(saved_pem, str):
+                    raise ValueError("Legacy CA settings cannot accept a token; keep the trusted CA file.")
+                saved_hash = certificate_fingerprint(saved_pem)
+                if not hmac.compare_digest(saved_hash, fingerprint):
+                    raise ValueError("The enrollment token belongs to a different server CA.")
+            else:
+                invitation = getpass.getpass("One-use enrollment code: ").strip() if args.enroll else ""
         client = AgentClient(settings, load_key(root))
         if (root / "policy.json").exists():
             client.runner = OperationRunner(root)
             client.runner.restore()
         print(f"Agent fingerprint: {identity(client.public_key)}", flush=True)
         print("Compare this full fingerprint with the pending request in the Agents dashboard.", flush=True)
-        invitation = getpass.getpass("One-use enrollment code: ").strip() if (
-            args.command == "setup" or args.enroll) else ""
         if args.command == "setup":
-            with settings_path.open("x", encoding="utf-8") as file:
-                os.chmod(settings_path, 0o600)
-                json.dump(settings, file)
+            if not settings_path.exists():
+                with settings_path.open("x", encoding="utf-8") as file:
+                    os.chmod(settings_path, 0o600)
+                    json.dump(settings, file)
         previous = None
         delay = 5
         while True:
@@ -219,7 +304,7 @@ def main(argv=None):
             except (URLError, TimeoutError, OSError) as exc:
                 if getattr(args, "once", False):
                     raise ValueError("Cannot reach the agent listener with verified TLS.") from exc
-                print(f"Connection unavailable; retrying in {delay}s. Check address, firewall and CA trust.", flush=True)
+                print(f"Connection unavailable; retrying in {delay}s. Check address, firewall and server trust.", flush=True)
                 time.sleep(delay)
                 delay = min(delay * 2, 60)
     except KeyboardInterrupt:
