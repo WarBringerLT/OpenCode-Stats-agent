@@ -1,0 +1,45 @@
+services:
+  opencode-stats-agent:
+    image: opencode-stats-agent:local
+    # For local `docker compose up --build` from this checkout, uncomment:
+    # build: .
+    restart: unless-stopped
+    environment:
+      AGENT_SERVER: ${AGENT_SERVER:?Set the private dashboard agent-listener URL}
+      AGENT_NAME: ${AGENT_NAME:-Ubuntu Agent}
+      # Set for first enrollment, then REMOVE from the stack after approval.
+      AGENT_ENROLLMENT_TOKEN: ${AGENT_ENROLLMENT_TOKEN:-}
+      AGENT_MODEL_ROOT: /AI_Models
+      AGENT_EXECUTABLE: /opt/llama/llama-server
+      # For the optional writable per-agent cache, mount /model-cache below and set:
+      # AGENT_CACHE_ROOT: /model-cache
+      # To publish inference from the container, configure an explicit local
+      # policy bind address and firewall/port mapping first.
+      # AGENT_BIND_HOST: 0.0.0.0
+    volumes:
+      - agent-state:/var/lib/opencode-stats-agent
+      - type: bind
+        source: "/mnt/other/HomeVault AI/AI_Models" # replace with any host/NAS mount
+        target: /AI_Models
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: /opt/llama # replace with a compatible host binary + its dependencies
+        target: /opt/llama
+        read_only: true
+        bind:
+          create_host_path: false
+      # Optional per-agent cache (enable AGENT_CACHE_ROOT above):
+      # - type: bind
+      #   source: /var/lib/llama-model-cache
+      #   target: /model-cache
+      #   bind:
+      #     create_host_path: false
+    # Optional inference access: explicitly opt in to AGENT_BIND_HOST above,
+    # set the dashboard model host to 0.0.0.0, and publish/firewall its port.
+    # ports:
+    #   - "127.0.0.1:8080:8080"
+
+volumes:
+  agent-state:

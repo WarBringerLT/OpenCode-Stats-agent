@@ -62,8 +62,73 @@ than an improvised RSA/AES application protocol.
 
 ## Optional agent-local model permissions
 
-By default, enrollment does not grant model/filesystem permissions. Stop the
-connection client before running `configure` on the agent machine:
+### Ubuntu Docker Compose / Portainer with a mounted NAS
+
+`compose.yaml` is a Docker **Standalone** example. The host-side source can be
+any directory already mounted on the Ubuntu Docker host, including an SMB/NFS
+NAS mount. Change the bind source to your actual path, for example:
+
+```yaml
+- type: bind
+  source: "/mnt/other/HomeVault AI/AI_Models"
+  target: /AI_Models
+  read_only: true
+  bind:
+    create_host_path: false
+```
+
+The agent sees `/AI_Models` regardless of where the files live on the host.
+The container bootstrap configures **that** path as its agent-approved model
+root on first launch; select this agent in the WebUI, click **Browse…** and
+**Find models** to choose a GGUF. Nothing is copied into the container or
+downloaded to each device. The model mount is read-only; ensure the host NAS
+mount is established and accessible to the container UID 10001 before launch.
+`create_host_path: false` avoids silently creating an empty folder if the host
+path is wrong. Do not use a Windows UNC path as the container source: mount the
+share on the Docker host first. The same container-visible `/AI_Models` path
+can point to a different mount on each agent.
+
+Build the local image on the **Ubuntu Docker host managed by that Portainer
+endpoint** from this source tree (or the agent release ZIP); Portainer remote
+stacks should reference the resulting
+`opencode-stats-agent:local` image rather than rely on a stack build:
+
+```sh
+docker build -t opencode-stats-agent:local .
+```
+
+In Portainer, deploy `compose.yaml` as a stack. Change the `/opt/llama` bind
+source to a directory holding a **Linux/container-compatible** `llama-server`
+binary and any required shared libraries; this image does not ship llama.cpp
+or GPU drivers. Set `AGENT_SERVER` to the dashboard's private agent listener
+URL and `AGENT_ENROLLMENT_TOKEN` to a fresh one-use token in Portainer stack
+variables for the first launch, then approve the agent in the dashboard.
+After enrollment, **remove the token from the stack variables** and redeploy:
+the named `agent-state` volume preserves its identity, CA and local policy,
+and subsequent starts use `run` without prompting or resending the token.
+Protect that state volume; do not share it with another agent. Stack variables
+and container environment are visible to administrators, so do not leave the
+token in the stack. An agent has no inbound management port. GPU support and
+inference ports require additional host-specific device/runtime configuration.
+If reusing a pre-existing state volume, ensure its directory is writable by
+container UID/GID 10001; the image initializes a fresh named volume for that
+account.
+
+For optional per-agent Hugging Face downloads, mount a **separate writable**
+cache at `/model-cache` (example commented in `compose.yaml`), set
+`AGENT_CACHE_ROOT: /model-cache` **before first launch**, and opt in for each
+download in the WebUI. A read-only NAS mount is never a download destination.
+If changing roots, executable or bind permissions after policy creation, stop
+the agent and review/recreate its local policy deliberately; the bootstrap will
+not silently expand previously approved permissions.
+
+The agent tests run on Windows and Ubuntu, but an actual NAS mount, selected
+llama-server binary, GPU runtime and model download must be checked on your
+host; a volume mapping alone cannot provide those components.
+
+For manual (non-container) installation, enrollment alone does not grant
+model/filesystem permissions. Stop the connection client before running
+`configure` on the agent machine:
 
 ```powershell
 .\.venv\Scripts\python.exe agent\client.py configure --executable C:\LLM\llama-server.exe --model-root C:\Models
