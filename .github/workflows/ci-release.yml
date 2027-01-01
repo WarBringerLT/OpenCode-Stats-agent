@@ -1,0 +1,112 @@
+name: Agent CI and merged-PR release
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Agent tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Install agent dependencies
+        run: python -m pip install -r agent/requirements.txt
+      - name: Test standalone agent
+        run: python -m unittest discover -s agent/tests -v
+      - name: Compile agent source
+        run: python -m compileall -q agent scripts
+      - name: Verify release allowlist
+        run: python -m scripts.release 0.0.0
+
+  auto-merge-owner-pr:
+    needs: test
+    if: >-
+      github.event_name == 'pull_request' &&
+      github.event.pull_request.user.login == github.repository_owner &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == 'master' &&
+      github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Merge only the tested PR head
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: gh pr merge "$PR_URL" --merge --match-head-commit "$HEAD_SHA"
+      - name: Dispatch release after token-authored merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run ci-release.yml --repo "$GITHUB_REPOSITORY" --ref master
+
+  release:
+    needs: test
+    if: >-
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: agent-master-release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          ref: ${{ github.sha }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Skip stale or already tagged source
+        id: source
+        shell: bash
+        run: |
+          current="$(git ls-remote origin refs/heads/master | cut -f1)"
+          existing="$(git tag --points-at "$GITHUB_SHA" --list 'v*')"
+          if [ "$current" != "$GITHUB_SHA" ] || [ -n "$existing" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "Skipping superseded or previously tagged commit."
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Calculate independent agent version
+        if: steps.source.outputs.skip != 'true'
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          latest="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 1 --json tagName --jq '.[0].tagName')"
+          if [ -z "$latest" ] || [ "$latest" = "null" ]; then latest="$(cat VERSION)"; fi
+          next="$(python -m scripts.next_version --from-version "$latest")"
+          echo "value=$next" >> "$GITHUB_OUTPUT"
+      - name: Build tested source release
+        if: steps.source.outputs.skip != 'true'
+        run: python -m scripts.release "${{ steps.version.outputs.value }}"
+      - name: Publish agent release
+        if: steps.source.outputs.skip != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${{ steps.version.outputs.value }}"
+          gh release create "v$version" "dist/OpenCode-Stats-Agent_$version.zip" \
+            --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "OpenCode Stats Agent v$version" --generate-notes
