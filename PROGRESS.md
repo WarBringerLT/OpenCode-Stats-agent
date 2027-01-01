@@ -1,7 +1,7 @@
 # PROGRESS
 
 ## Status
-active — optional official Ubuntu llama-server installer and container volume support verified by local tests; PR submission pending.
+active — installer PR submitted; Ubuntu fixture correction and container-build CI check pending.
 
 ## Goal
 - **Objective:** On first container launch, install an official Ubuntu CPU llama-server archive into a user-mapped writable `llama-server` volume, then use the existing agent supervisor and bounded console snapshots.
@@ -19,10 +19,11 @@ active — optional official Ubuntu llama-server installer and container volume 
 - `README.md`, `scripts/release.py` — setup and release allowlist.
 
 ## Done (verified)
-- [x] 48 agent tests passed (one OS-permission skip), compileall and diff whitespace passed. Official x64 archive b13886 SHA-256 matched GitHub metadata and safely unpacked with materialized library aliases.
+- [x] 48 agent tests passed locally (one OS-permission skip), compileall and diff whitespace passed. Official x64 archive b13886 SHA-256 matched GitHub metadata and safely unpacked with materialized library aliases.
 
 ## Failed / blocked (do not repeat)
-- Docker CLI unavailable here; Ubuntu image/GPU runtime and actual model load remain unverified.
+- First Ubuntu CI run failed on a fixture-only collision (`test_container_start.py` created a `llama-server` directory over a same-named synthetic file). Renamed fixture to `llama-install`, pushed; next CI must verify.
+- Docker CLI unavailable here; new Ubuntu CI builds the image. GPU runtime and actual model load remain unverified.
 
 ## Next
-1. Audit staged files and submit companion PRs without manual merge.
+1. Verify corrected Ubuntu CI and image build on PR #7; do not manually merge or publish.
