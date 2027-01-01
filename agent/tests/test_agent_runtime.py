@@ -3,6 +3,7 @@ import json
 import secrets
 import time
 import unittest
+from unittest.mock import patch
 
 from agent.runtime import OperationRunner, acquire_state_lock, write_private
 import test_agent_policy as fixtures
@@ -59,6 +60,84 @@ class RuntimeTests(unittest.TestCase):
         self.assertEqual(runner.supervisor.calls, [])
         self.assertEqual(runner.servers, [])
         self.assertFalse((self.root / "desired.enc").exists())
+
+    def test_start_and_restart_revalidate_all_enabled_ports_before_effects(self):
+        runner = self.runner()
+        configured = runner.execute(self.operation("reconcile", {"servers": [
+            self.definition(enabled=True, desired_running=True),
+            self.definition(id="second-model"),
+        ]}))
+        self.assertEqual(configured["status"], "succeeded")
+        before = (self.root / "desired.enc").read_bytes()
+        calls = list(runner.supervisor.calls)
+        definitions = list(runner.servers)
+        for action in ("start", "restart"):
+            with self.subTest(action=action):
+                result = runner.execute(self.operation(action, {"server_id": "second-model"}))
+                self.assertEqual(result["status"], "failed", result)
+                self.assertIn("distinct inference port", result["error"])
+                self.assertEqual(runner.servers, definitions)
+                self.assertEqual(runner.supervisor.calls, calls)
+                self.assertEqual((self.root / "desired.enc").read_bytes(), before)
+
+    def test_start_rechecks_local_resources_but_stop_remains_available(self):
+        runner = self.runner()
+        runner.execute(self.operation("reconcile", {"servers": [self.definition()]}))
+        self.model.unlink()
+        before = (self.root / "desired.enc").read_bytes()
+        calls = list(runner.supervisor.calls)
+        result = runner.execute(self.operation("start", {"server_id": "synthetic-model"}))
+        self.assertEqual(result["status"], "failed", result)
+        self.assertEqual(runner.supervisor.calls, calls)
+        self.assertEqual((self.root / "desired.enc").read_bytes(), before)
+        # Missing files must not prevent stopping/removing an already-owned model.
+        for action in ("stop", "disable", "remove"):
+            result = runner.execute(self.operation(action, {"server_id": "synthetic-model"}))
+            self.assertEqual(result["status"], "succeeded", result)
+
+    def test_failed_persistence_never_changes_memory_or_supervisor_desired_state(self):
+        runner = self.runner()
+        runner.execute(self.operation("reconcile", {"servers": [self.definition()]}))
+        before = (self.root / "desired.enc").read_bytes()
+        definitions = list(runner.servers)
+        manager = dict(runner.manager)
+        calls = list(runner.supervisor.calls)
+        original_write = write_private
+
+        def fail_desired(path, data):
+            if path.name == "desired.enc":
+                raise OSError("Synthetic state write failure")
+            return original_write(path, data)
+
+        for operation in (
+            self.operation("reconcile", {"servers": [self.definition(name="Replacement")],
+                                        "manager": {"max_active": 2}}),
+            self.operation("start", {"server_id": "synthetic-model"}),
+            self.operation("remove", {"server_id": "synthetic-model"}),
+        ):
+            with self.subTest(name=operation["name"]), \
+                    patch("agent.runtime.write_private", side_effect=fail_desired):
+                result = runner.execute(operation)
+            self.assertEqual(result["status"], "failed", result)
+            self.assertEqual(runner.servers, definitions)
+            self.assertEqual(runner.manager, manager)
+            self.assertEqual(runner.supervisor.calls, calls)
+            self.assertEqual((self.root / "desired.enc").read_bytes(), before)
+
+    def test_uncertain_supervisor_result_keeps_committed_desired_state_without_replay(self):
+        runner = self.runner()
+        runner.execute(self.operation("reconcile", {"servers": [self.definition()]}))
+        operation = self.operation("start", {"server_id": "synthetic-model"})
+        with patch.object(runner.supervisor, "reconcile", side_effect=RuntimeError("Lost reply")) as reconcile:
+            result = runner.execute(operation)
+            self.assertEqual(result["status"], "unknown", result)
+            self.assertEqual(runner.execute(operation), result)
+            self.assertEqual(reconcile.call_count, 1)
+        self.assertTrue(runner.servers[0]["desired_running"])
+        restarted = self.runner()
+        self.assertTrue(restarted.servers[0]["desired_running"])
+        self.assertEqual(restarted.execute(operation)["status"], "unknown")
+        self.assertEqual(restarted.supervisor.calls, [])
 
     def test_duplicate_delivery_executes_once_and_cannot_change_payload(self):
         runner = self.runner()

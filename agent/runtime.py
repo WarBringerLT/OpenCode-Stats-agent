@@ -143,10 +143,12 @@ class OperationRunner:
             raise ValueError("Each enabled model needs a distinct inference port.")
         return clean
 
-    def save_desired(self):
+    def save_desired(self, servers, manager):
+        """Commit a prepared candidate before changing memory or process state."""
         iv = secrets.token_bytes(12)
-        raw = json.dumps({"servers": self.servers, "manager": self.manager}).encode()
+        raw = json.dumps({"servers": servers, "manager": manager}).encode()
         write_private(self.root / "desired.enc", iv + AESGCM(self.secret).encrypt(iv, raw, STATE_AAD))
+        self.servers, self.manager = servers, manager
 
     def execute(self, operation):
         operation_id = operation.get("id") if isinstance(operation, dict) else None
@@ -230,8 +232,7 @@ class OperationRunner:
             clean = self.definitions(payload.get("servers"))
             manager = manager_settings(payload.get("manager", {}))
             previous = {item["id"]: item for item in self.servers}
-            self.servers, self.manager = clean, manager
-            self.save_desired()
+            self.save_desired(clean, manager)
             current = {item["id"]: item for item in clean}
             for server_id, old in previous.items():
                 if current.get(server_id) != old:
@@ -243,12 +244,17 @@ class OperationRunner:
         if server is None:
             raise ValueError("Operation targets no model owned by this agent.")
         if name == "remove":
-            self.servers = [item for item in self.servers if item["id"] != server_id]
+            candidate = [item for item in self.servers if item["id"] != server_id]
         else:
             server = {**server, "desired_running": name in ("start", "restart"),
                       "enabled": False if name == "disable" else True if name in ("start", "restart") else server["enabled"]}
-            self.servers = [server if item["id"] == server_id else item for item in self.servers]
-        self.save_desired()
+            candidate = [server if item["id"] == server_id else item for item in self.servers]
+        if name in ("start", "restart"):
+            # Enabling a disabled definition may collide with another enabled
+            # port; files/permissions can also change after initial reconcile.
+            candidate = self.definitions(candidate)
+            server = next(item for item in candidate if item["id"] == server_id)
+        self.save_desired(candidate, self.manager)
         if name in ("stop", "restart", "disable", "remove"):
             self.controller().stop(server)
         self.controller().reconcile(self.servers, self.manager)
