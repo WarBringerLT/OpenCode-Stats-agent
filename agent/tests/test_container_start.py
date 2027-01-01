@@ -65,6 +65,26 @@ class ContainerStartTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "policy"):
                 start()
 
+    def test_opt_in_installs_into_exact_mounted_executable_path_before_policy(self):
+        llama = self.root / "llama-server"
+        active = llama / "active"
+        active.mkdir(parents=True)
+        executable = active / "llama-server"
+        executable.write_bytes(b"synthetic binary")
+        env = {**self.env, "AGENT_INSTALL_LLAMA": "1",
+               "AGENT_LLAMA_DIR": str(llama),
+               "AGENT_EXECUTABLE": str(executable)}
+        with patch.dict(os.environ, env, clear=True), \
+                patch("agent.scripts.container_start.client_main", side_effect=self.fake_main), \
+                patch("agent.llama_install.ensure_llama_server", return_value=executable) as install:
+            self.assertEqual(start(), 0)
+            install.assert_called_once_with(llama)
+            self.assertEqual(LocalPolicy.load(self.state / "policy.json").executables,
+                             [executable.resolve()])
+            os.environ["AGENT_EXECUTABLE"] = str(self.binary)
+            with self.assertRaisesRegex(ValueError, "inside the mounted"):
+                start()
+
     def test_no_token_no_mount_and_changed_server_never_create_policy(self):
         with patch.dict(os.environ, {**self.env, "AGENT_ENROLLMENT_TOKEN": ""}, clear=True):
             with self.assertRaisesRegex(ValueError, "requires AGENT_ENROLLMENT_TOKEN"):

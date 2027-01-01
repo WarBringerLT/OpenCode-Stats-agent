@@ -97,10 +97,24 @@ stacks should reference the resulting
 docker build -t opencode-stats-agent:local .
 ```
 
-In Portainer, deploy `compose.yaml` as a stack. Change the `/opt/llama` bind
-source to a directory holding a **Linux/container-compatible** `llama-server`
-binary and any required shared libraries; this image does not ship llama.cpp
-or GPU drivers. Set `AGENT_SERVER` to the dashboard's private agent listener
+In Portainer, deploy `compose.yaml` as a stack. Create the writable host
+`llama-server` folder shown in the second bind mount and change its host
+`source` to wherever you want the Ubuntu executable files stored. Make it
+writable by container UID/GID 10001. On first launch, **local** stack opt-in
+`AGENT_INSTALL_LLAMA: "1"` fetches the newest official Ubuntu CPU x64/arm64
+build with an asset SHA-256 digest from the llama.cpp GitHub release API. The
+current stable `latest` release may not contain Ubuntu binaries, so the installer
+selects the newest published matching numbered build. It checks the HTTPS
+asset URL, declared size and GitHub-provided digest before unpacking, rejects
+unsafe links and path escapes, materializes in-archive library aliases as
+regular files, and installs into `/opt/llama/active`. The
+installer runs **once**; container restarts reuse that installation rather than
+silently replacing an approved binary. An unavailable release, missing digest,
+failed verification or interrupted extraction fails closed. The image installs
+basic CPU runtime libraries but no GPU driver/backend; GPU binaries need a
+separate operator-approved configuration.
+
+Set `AGENT_SERVER` to the dashboard's private agent listener
 URL and `AGENT_ENROLLMENT_TOKEN` to a fresh one-use token in Portainer stack
 variables for the first launch, then approve the agent in the dashboard.
 After enrollment, **remove the token from the stack variables** and redeploy:
@@ -122,9 +136,11 @@ If changing roots, executable or bind permissions after policy creation, stop
 the agent and review/recreate its local policy deliberately; the bootstrap will
 not silently expand previously approved permissions.
 
-The agent tests run on Windows and Ubuntu, but an actual NAS mount, selected
-llama-server binary, GPU runtime and model download must be checked on your
-host; a volume mapping alone cannot provide those components.
+The agent tests run on Windows and Ubuntu, but a real Docker build, downloaded
+llama.cpp binary, NAS permissions, model load and GPU runtime must be checked
+on your Ubuntu host. The agent owns the launched process and records bounded
+console output; use **Agents → Refresh models** for recent logs and health
+status. This is not a live, unbounded console stream.
 
 For manual (non-container) installation, enrollment alone does not grant
 model/filesystem permissions. Stop the connection client before running

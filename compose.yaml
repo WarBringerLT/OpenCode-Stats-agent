@@ -10,7 +10,11 @@ services:
       # Set for first enrollment, then REMOVE from the stack after approval.
       AGENT_ENROLLMENT_TOKEN: ${AGENT_ENROLLMENT_TOKEN:-}
       AGENT_MODEL_ROOT: /AI_Models
-      AGENT_EXECUTABLE: /opt/llama/llama-server
+      # Install the newest official Ubuntu CPU archive once into the separate
+      # writable llama-server volume; subsequent starts reuse the verified files.
+      AGENT_INSTALL_LLAMA: "1"
+      AGENT_LLAMA_DIR: /opt/llama
+      AGENT_EXECUTABLE: /opt/llama/active/llama-server
       # For the optional writable per-agent cache, mount /model-cache below and set:
       # AGENT_CACHE_ROOT: /model-cache
       # To publish inference from the container, configure an explicit local
@@ -25,9 +29,8 @@ services:
         bind:
           create_host_path: false
       - type: bind
-        source: /opt/llama # replace with a compatible host binary + its dependencies
+        source: "/mnt/other/HomeVault AI/llama-server" # writable host install folder; create first
         target: /opt/llama
-        read_only: true
         bind:
           create_host_path: false
       # Optional per-agent cache (enable AGENT_CACHE_ROOT above):
