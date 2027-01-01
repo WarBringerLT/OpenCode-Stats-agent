@@ -75,19 +75,40 @@ connection client before running `configure` on the agent machine:
 .venv/bin/python agent/client.py run
 ```
 
-Executable and model roots must already exist, be absolute/local, and be
-separate. Repeat `--executable` or `--model-root` for up to eight entries.
+Executable and model roots must already exist, be absolute paths visible to the
+agent process, and be separate. Mount a NAS in the host/container first, then
+approve its mapped path with `--model-root` on **each** agent; the WebUI folder
+browser can navigate approved roots and select shared GGUFs without downloading
+copies. Direct UNC paths are not supported. Repeat `--executable` or
+`--model-root` for up to eight entries. On Windows, ensure the agent service
+account can see the mapped drive; on Linux/Docker, use the path inside the
+container.
 Do not approve interpreters/shells, writable model directories as executable
 locations, or executables you do not trust. Run under an unprivileged account.
 The default model bind policy is `127.0.0.1`; exposing inference requires a
 deliberate local `--bind-host PRIVATE_IP` permission and appropriate network
 protection. `--max-models` defaults to eight.
 
+For optional Hugging Face downloads, add a separate **agent-local cache** folder
+as both `--model-root /path/to/cache` and `--download-root /path/to/cache`
+when running `configure`. Download roots must exactly match approved model
+roots; leave out `--download-root` to deny downloads. The WebUI also requires
+an explicit **Allow this server to download** checkbox. Downloads use the
+approved llama-server executable and its Hugging Face option, not a dashboard
+file transfer. Ensure adequate disk space and network access on that agent.
+For example, add `--model-root C:\ModelCache --download-root C:\ModelCache`
+to the Windows configuration command, or
+`--model-root /var/cache/llama --download-root /var/cache/llama` to Linux;
+create those folders first and configure with the client stopped.
+The first operation acknowledges the definition, not the download or readiness:
+refresh the agent's model snapshot in **Agents** to inspect starting, running,
+or failed state and recent logs.
+
 The main server cannot change `agent/data/policy.json`. Folder/model queries
 stay within configured roots; executable inspection and launches use exact
-approved executable paths. Local GGUF only: remote downloads, environment
-overrides, arbitrary extra flags, file-writing options and model deletion are
-denied. Stop owned models and the client before reviewing policy changes locally.
+approved executable paths. Environment overrides, arbitrary extra flags,
+file-writing options and model deletion remain denied. Stop owned models and
+the client before reviewing policy changes locally.
 
 Approved configured agents expose **Inspect resources** in the Agents dashboard.
 The authenticated operations API additionally supports bounded desired-state

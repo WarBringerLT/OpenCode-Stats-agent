@@ -42,6 +42,13 @@ class LocalPolicy:
         self.roots = [local_path(item) for item in roots]
         if any(executable.is_relative_to(root) for executable in self.executables for root in self.roots):
             raise ValueError("Executables must be outside the model-library roots.")
+        downloads = value.get("download_roots", [])
+        if (not isinstance(downloads, list) or len(downloads) > 8
+                or any(not isinstance(item, str) for item in downloads)):
+            raise ValueError("Choose at most eight download roots locally.")
+        self.download_roots = [local_path(item) for item in downloads]
+        if any(root not in self.roots for root in self.download_roots):
+            raise ValueError("A download root must also be an approved model root.")
         binds = value.get("bind_hosts", ["127.0.0.1"])
         if (not isinstance(binds, list) or not 1 <= len(binds) <= 8
                 or any(not isinstance(item, str) for item in binds)):
@@ -75,7 +82,8 @@ class LocalPolicy:
         return {"executables": [str(item) for item in self.executables],
                 "model_roots": [str(item) for item in self.roots],
                 "bind_hosts": self.binds, "max_servers": self.max_servers,
-                "downloads": False}
+                "downloads": bool(self.download_roots),
+                "download_roots": [str(item) for item in self.download_roots]}
 
     def definition(self, value):
         if not isinstance(value, dict):
@@ -87,8 +95,12 @@ class LocalPolicy:
             raise ValueError("Agent-local definitions must target this agent's local supervisor.")
         if value.get("env"):
             raise ValueError("Remote environment overrides are not permitted.")
-        if value.get("model_source", "local") != "local" or value.get("download_model", False):
-            raise ValueError("Remote model downloads are not enabled by this local policy.")
+        source = value.get("model_source", "local")
+        if source not in ("local", "huggingface") or type(value.get("download_model", False)) is not bool:
+            raise ValueError("Choose a local GGUF or an explicitly permitted Hugging Face download.")
+        downloading = source == "huggingface"
+        if downloading != value.get("download_model", False):
+            raise ValueError("Hugging Face models require explicit download permission.")
         args = value.get("args", {})
         if not isinstance(args, dict) or any(key not in SAFE_ARGS for key in args):
             raise ValueError("A requested llama-server option is not permitted by agent policy.")
@@ -106,12 +118,22 @@ class LocalPolicy:
         if type(args.get("port", 8080)) is not int or not 1024 <= args.get("port", 8080) <= 65535:
             raise ValueError("Agent-managed inference ports must be 1024–65535.")
         executable = self.executable(value.get("executable"))
-        model = self.model_path(value.get("model_path"), file=True)
-        if Path(model).suffix.lower() != ".gguf":
-            raise ValueError("Agent-managed models must be local GGUF files.")
-        directory = self.model_path(value.get("model_directory") or str(Path(model).parent))
+        if downloading:
+            if not self.download_roots:
+                raise ValueError("Remote downloads are disabled by this agent's local policy.")
+            directory = self.model_path(value.get("model_directory"))
+            if Path(directory) not in self.download_roots:
+                raise ValueError("Download folder must be an exact approved agent-local cache root.")
+            model = value.get("model_path")
+        else:
+            model = self.model_path(value.get("model_path"), file=True)
+            if Path(model).suffix.lower() != ".gguf":
+                raise ValueError("Agent-managed models must be local GGUF files.")
+            directory = self.model_path(value.get("model_directory") or str(Path(model).parent))
         projector = value.get("mmproj_path", "")
         if projector:
+            if downloading:
+                raise ValueError("A downloaded model cannot use a separate projector path.")
             projector = self.model_path(projector, file=True)
             if Path(projector).suffix.lower() != ".gguf":
                 raise ValueError("Projector must be an approved GGUF file.")
@@ -120,5 +142,5 @@ class LocalPolicy:
         return validate_server({
             **value, "executable": executable, "model_path": model,
             "model_directory": directory, "mmproj_path": projector,
-            "model_source": "local", "download_model": False, "env": {},
+            "model_source": source, "download_model": downloading, "env": {},
         })

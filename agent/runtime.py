@@ -206,6 +206,10 @@ class OperationRunner:
             return self.policy.describe()
         if name == "list_folders":
             from model_library import list_folders
+            if not payload.get("path"):
+                return {"path": "", "parent": "",
+                        "folders": [{"name": str(root), "path": str(root)}
+                                    for root in self.policy.roots], "truncated": False}
             path = self.policy.model_path(payload.get("path") or str(self.policy.roots[0]))
             result = list_folders(path)
             if not any(Path(result["parent"]).is_relative_to(root) for root in self.policy.roots):

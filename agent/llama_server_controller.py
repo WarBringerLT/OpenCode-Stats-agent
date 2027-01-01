@@ -979,10 +979,28 @@ class LlamaServerController:
                                    activity_source=None, activity_confirmed=False)
                     standby_pending = False
                     standby_error = ""
-            return {**server, "status": status, "pid": pid, "logs": logs, "error": error,
-                    "standby_pending": standby_pending,
-                    "standby_error": standby_error,
-                    "metrics": metrics}
+            result = {**server, "status": status, "pid": pid, "logs": logs, "error": error,
+                      "standby_pending": standby_pending, "standby_error": standby_error,
+                      "metrics": metrics, "health_verified": False}
+        # A start/reconcile acknowledgement is not readiness. Probe only the
+        # locally approved listener, without ambient proxies or redirects.
+        if pid is not None and status in {"starting", "running"}:
+            args = server.get("args", {})
+            port = args.get("port", 8080)
+            host = server.get("host", "127.0.0.1")
+            if type(port) is int and 1 <= port <= 65535:
+                if host in ("0.0.0.0", "::"):
+                    host = "127.0.0.1" if host == "0.0.0.0" else "::1"
+                address = f"[{host}]" if ":" in host else host
+                try:
+                    opener = build_opener(ProxyHandler({}), _NoRedirect())
+                    with opener.open(f"http://{address}:{port}/health", timeout=METRICS_TIMEOUT) as response:
+                        result["health_verified"] = response.status == 200
+                except (OSError, URLError, HTTPError, ValueError, TypeError):
+                    pass
+            if result["health_verified"]:
+                result["status"] = "running"
+        return result
 
     def _is_sleeping(self, server_id: str) -> bool:
         with self._lock:

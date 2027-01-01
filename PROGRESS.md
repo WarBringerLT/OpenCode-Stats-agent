@@ -1,29 +1,29 @@
 # PROGRESS
 
 ## Status
-active — OTP-pinned non-interactive enrollment verified; PR pending CI.
+active — opt-in per-agent downloads, approved-root browsing and health snapshots verified; PR submission pending.
 
 ## Goal
-- **Objective:** Enroll and reconnect an outbound agent using arguments and automatic public-CA pinning without interactive prompts or manual certificate transfer.
-- **Verify:** Client trust/pin mismatch, persistent identity, no token persistence, standalone Windows/Ubuntu CI; local suite/compile/diff checks.
-- **Scope:** Client setup/docs/tests only. No dashboard imports, remote shell, model deletion, raw owner credentials, or unverified traffic after bootstrap.
+- **Objective:** Allow agent-local mounted GGUF discovery and optional HF downloads into an exact, locally approved cache, reporting HTTP-verified readiness.
+- **Verify:** Policy/reconcile/browser/health tests, full agent suite, Python compile and staged diff audit; companion dashboard tests.
+- **Scope:** Agent policy, CLI configure, runtime and tests; no direct UNC/SMB access, credential transfer, arbitrary flags, or dashboard-owned agent runtime.
 
 ## Decisions
-- First unauthenticated GET obtains public CA bytes only; fingerprint from authenticated dashboard OTP must match before the client sends invitation/signature. Verified TLS chain and hostname thereafter; Ed25519 agent identity unchanged.
-- `setup --host IP --port PORT --enrollment-token TOKEN` is non-interactive; repeated setup with unchanged saved server reuses trust and identity without resending token. Legacy `--ca` remains available. Tokens in arguments can leak through process listings; no token persisted.
-- Dashboard counterpart in `C:/Users/WarBringerLT/AppData/Local/Temp/opencode/stats-agent-otp-dashboard`; preserve original companion checkout's modified PROGRESS.md.
+- One cache per agent per user choice. Root must be both `--model-root` and `--download-root`, never inferred or authorized by dashboard.
+- Listing empty path returns only configured roots; symlink escapes rejected by existing canonical path checks.
+- `/health` probe only for owned process and validated host/port; no redirects or ambient proxies. A reconcile result is not a ready result.
+- Prior token-pinning PR #4 merged; separate branch from updated `origin/master`, companion worktree `stats-remote-model-dashboard`.
 
 ## Key files / sources
-- `agent/client.py` — bootstrap and CLI.
-- `agent/tests/test_agent_client.py` — fail-closed tests.
-- `README.md`, `docs/protocol.md` — setup and wire/security contract.
+- `agent/policy.py`, `agent/client.py`, `agent/runtime.py`, `agent/llama_server_controller.py` — enforcement, browsing, launch/readiness.
+- `agent/tests/test_agent_policy.py`, `agent/tests/test_agent_runtime.py` — synthetic checks.
+- `README.md`, `agent/AGENT.md` — setup and operational contract.
 
 ## Done (verified)
-- [x] New feature worktree from `origin/master`, no original checkout changes.
-- [x] Client full suite: 36 passed, one OS symlink-permission skip; actual loopback TLS bootstrap rejects wrong pin before POST; compileall and diff whitespace checks pass.
+- [x] 39 agent tests passed (one OS-permission skip), including opt-in policy, bounded root browser, reconciliation and health status; Python compile/diff whitespace passed.
 
 ## Failed / blocked (do not repeat)
-- Real remote-machine enrollment and service deployment remain unverified.
+- Actual NAS permissions and large remote model download require deployed agents; not tested here.
 
 ## Next
-1. Let owner CI verify and merge the agent PR on Windows/Ubuntu; do not manually publish.
+1. Audit staged files, commit/push feature branch and open companion PR; do not merge/publish manually.

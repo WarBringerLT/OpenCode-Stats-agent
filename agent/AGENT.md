@@ -81,6 +81,13 @@ Approved configured agents expose **Inspect resources** in the Agents dashboard.
 The authenticated operations API additionally supports bounded desired-state
 reconciliation, snapshots, and owned-model start/stop/restart/disable/remove.
 These controls are also available through the normal LLM editor's remote targeting.
+Mount a NAS on the host or in the container, then add its visible path as
+`--model-root` when configuring each agent. Browse approved roots in the WebUI
+to select already-downloaded GGUFs; direct UNC shares are not supported.
+For per-agent Hugging Face downloads, configure a separate local cache as both
+`--model-root` and `--download-root`, and opt in per server in the WebUI.
+Check a refreshed agent model snapshot for running/failed state after a
+reconciliation acknowledgement; that acknowledgement does not prove readiness.
 Remove deletes a definition, never a model file.
 
 Operations have IDs and deadlines. Duplicate delivery cannot repeat side effects;
