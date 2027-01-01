@@ -17,6 +17,7 @@ def start():
     model_root = os.environ.get("AGENT_MODEL_ROOT", "/AI_Models")
     cache_root = os.environ.get("AGENT_CACHE_ROOT", "")
     bind_host = os.environ.get("AGENT_BIND_HOST", "127.0.0.1")
+    install_llama = os.environ.get("AGENT_INSTALL_LLAMA", "0")
     policy_file = root / "policy.json"
     connection_file = root / "connection.json"
     if root.is_symlink():
@@ -24,6 +25,17 @@ def start():
     token = os.environ.get("AGENT_ENROLLMENT_TOKEN", "")
     if not connection_file.exists() and not token:
         raise ValueError("First container launch requires AGENT_ENROLLMENT_TOKEN from the dashboard.")
+    if install_llama not in ("0", "1"):
+        raise ValueError("AGENT_INSTALL_LLAMA must be 0 or 1.")
+    if install_llama == "1":
+        from agent.llama_install import ensure_llama_server
+        local_path(model_root)
+        if cache_root:
+            local_path(cache_root)
+        folder = Path(os.environ.get("AGENT_LLAMA_DIR", "/opt/llama"))
+        if Path(executable) != folder / "active" / "llama-server":
+            raise ValueError("Automatic installation requires AGENT_EXECUTABLE inside the mounted llama-server folder.")
+        ensure_llama_server(folder)
 
     if policy_file.exists() or policy_file.is_symlink():
         policy = LocalPolicy.load(policy_file)

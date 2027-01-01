@@ -4,6 +4,7 @@
 !agent/client.py
 !agent/policy.py
 !agent/runtime.py
+!agent/llama_install.py
 !agent/protocol.py
 !agent/model_library.py
 !agent/llama_server_controller.py
